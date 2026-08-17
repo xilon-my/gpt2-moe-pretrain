@@ -18,7 +18,30 @@ from pathlib import Path
 
 import numpy as np
 from datasets import load_dataset
+from datasets import config as _ds_config
 from tiktoken import get_encoding
+
+
+def _patch_hf_mirror_pagination():
+    """hf-mirror 反向代理透传了 huggingface.co 的分页 next 链接，直连不通。
+
+    将 huggingface_hub.paginate 跟随的 next 链接 host 重写为 hf-mirror.com。
+    """
+    import huggingface_hub.utils._pagination as _pg
+
+    _orig = _pg._get_next_page
+
+    def _mirror_next(response):
+        url = _orig(response)
+        if url and "huggingface.co" in url:
+            url = url.replace("https://huggingface.co", "https://hf-mirror.com")
+        return url
+
+    _pg._get_next_page = _mirror_next
+
+
+_patch_hf_mirror_pagination()
+_ds_config.USE_PARQUET_EXPORT = False  # datasets-server.hf-mirror.com 不存在，跳过每次 0.3s 无效 TLS 探测
 
 ENC = get_encoding("gpt2")
 VOCAB_SIZE = 50257  # GPT-2 BPE (non-reserved). Project README says 50304 for Mixtral pad.
@@ -89,9 +112,7 @@ def main():
                 print(f"[{i:>7}] samples | train_tokens={n_train/1e9:.3f}B | val_tokens={val_tokens/1e6:.2f}M",
                       flush=True)
         i += 1
-        if i >= args.samples and n_train >= args.tokens_train and val_tokens >= args.tokens_val:
-            break
-        if n_train >= args.tokens_train and val_tokens >= args.tokens_val:
+        if i >= args.samples or (n_train >= args.tokens_train and val_tokens >= args.tokens_val):
             break
 
     train_fp.close()

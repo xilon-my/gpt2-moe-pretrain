@@ -28,7 +28,29 @@ from transformers import (
     TrainingArguments,
     DataCollatorForLanguageModeling,
 )
-from transformers import AutoTokenizer, GPT2TokenizerFast
+from transformers import GPT2TokenizerFast
+
+
+def _patch_hf_mirror_pagination():
+    """hf-mirror 反向代理透传了 huggingface.co 的分页 next 链接，直连不通。
+
+    将 huggingface_hub.paginate 跟随的 next 链接 host 重写为 hf-mirror.com。
+    大型数据集 streaming（FineWeb-Edu）必需；TinyStories 小 repo 不触发分页。
+    """
+    import huggingface_hub.utils._pagination as _pg
+
+    _orig = _pg._get_next_page
+
+    def _mirror_next(response):
+        url = _orig(response)
+        if url and "huggingface.co" in url:
+            url = url.replace("https://huggingface.co", "https://hf-mirror.com")
+        return url
+
+    _pg._get_next_page = _mirror_next
+
+
+_patch_hf_mirror_pagination()
 
 VOCAB = 50304
 SEQ = 2048
@@ -145,15 +167,17 @@ def main():
           f"total_tokens={total_tokens/1e9:.2f}B, ckpt_every={ckpt_every}")
 
     dataset = build_dataset(args)
+    tok = GPT2TokenizerFast.from_pretrained("gpt2", use_fast=True)
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token  # GPT-2 无 pad token，colator pad 需要
     collator = DataCollatorForLanguageModeling(
-        tokenizer=GPT2TokenizerFast.from_pretrained("gpt2", use_fast=True),
+        tokenizer=tok,
         mlm=False,
         pad_to_multiple_of=8,
     )
 
     targs = TrainingArguments(
         output_dir=args.out_dir,
-        overwrite_output_dir=True,
         per_device_train_batch_size=device_batch,
         gradient_accumulation_steps=grad_accum,
         max_steps=max_steps,
