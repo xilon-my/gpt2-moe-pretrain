@@ -1,0 +1,23 @@
+# Data & checkpoints
+data/
+out/
+*.bin
+*.ckpt
+*.pt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Logs & environment
+*.log
+wandb/
+.env
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
