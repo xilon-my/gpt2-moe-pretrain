@@ -39,6 +39,7 @@ def main():
 
     torch.manual_seed(args.seed)
     cfg = MixtralConfig.from_pretrained(args.ckpt)
+    cfg.output_router_logits = False  # 生成时关闭 aux loss（自回归 token 长度变化会触发 load_balancing_loss 尺寸 bug）
     model = MixtralForCausalLM.from_pretrained(args.ckpt, config=cfg)
     model.eval()
     device = "cuda" if torch.cuda.is_available() else "cpu"

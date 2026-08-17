@@ -122,9 +122,12 @@ def build_dataset(args):
         arr = np.asarray(toks, dtype=np.uint16)
         Path(args.data_dir).mkdir(parents=True, exist_ok=True)
         arr[:len(arr) - len(arr) % SEQ].tofile(Path(args.data_dir) / "train.bin")
-        return TokenBin(Path(args.data_dir) / "train.bin")
+        return TokenBin(Path(args.data_dir) / "train.bin"), None
 
-    return TokenBin(Path(args.data_dir) / "train.bin")
+    train_ds = TokenBin(Path(args.data_dir) / "train.bin")
+    val_path = Path(args.data_dir) / "val.bin"
+    val_ds = TokenBin(val_path) if val_path.exists() else None
+    return train_ds, val_ds
 
 
 def main():
@@ -166,7 +169,7 @@ def main():
           f"seq_tokens/step={seq_tokens}, max_steps={max_steps}, "
           f"total_tokens={total_tokens/1e9:.2f}B, ckpt_every={ckpt_every}")
 
-    dataset = build_dataset(args)
+    train_ds, val_ds = build_dataset(args)
     tok = GPT2TokenizerFast.from_pretrained("gpt2", use_fast=True)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token  # GPT-2 无 pad token，colator pad 需要
@@ -189,8 +192,10 @@ def main():
         gradient_checkpointing=True,
         logging_steps=10,
         log_level="info",
+        eval_strategy="steps",
+        eval_steps=1000,  # 每 ~0.13B tokens 评估 val loss（README 验收需要 val 曲线）
         save_steps=ckpt_every,
-        save_total_limit=8,
+        save_total_limit=3,  # 磁盘 50G：完整 checkpoint(模型+fp32 optimizer) ~8.7G，保留 3 个
         seed=0,
         dataloader_num_workers=4,
         optim="adamw_torch",
@@ -199,7 +204,8 @@ def main():
     trainer = Trainer(
         model=model,
         args=targs,
-        train_dataset=dataset,
+        train_dataset=train_ds,
+        eval_dataset=val_ds,
         data_collator=collator,
     )
     # report real tokens/s at start

@@ -14,6 +14,7 @@ Outputs (in out/):
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -56,8 +57,8 @@ def encode_text(text: str) -> np.ndarray:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="out")
-    ap.add_argument("--samples", type=int, default=1_000_000,
-                    help="max samples to stream from FineWeb-Edu sample-10BT")
+    ap.add_argument("--samples", type=int, default=None,
+                    help="max samples to stream (None = unlimited; stop only at token budget)")
     ap.add_argument("--tokens-train", type=int, default=5_000_000_000)
     ap.add_argument("--tokens-val", type=int, default=10_000_000)
     ap.add_argument("--val-split-seed", type=int, default=1337)
@@ -112,7 +113,9 @@ def main():
                 print(f"[{i:>7}] samples | train_tokens={n_train/1e9:.3f}B | val_tokens={val_tokens/1e6:.2f}M",
                       flush=True)
         i += 1
-        if i >= args.samples or (n_train >= args.tokens_train and val_tokens >= args.tokens_val):
+        if (n_train >= args.tokens_train and val_tokens >= args.tokens_val) or (
+            args.samples is not None and i >= args.samples
+        ):
             break
 
     train_fp.close()
@@ -138,6 +141,9 @@ def main():
     sample_ids = val_arr[:first_eot].tolist()
     print("--- first val sample (decoded) ---")
     print(ENC.decode(sample_ids)[:400])
+
+    sys.stdout.flush()
+    os._exit(0)  # 跳过解释器析构阶段 tiktoken/datasets 的线程竞态（数据已 flush 关闭）
 
 
 if __name__ == "__main__":
