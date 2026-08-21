@@ -57,6 +57,13 @@
 
 PyTorch · transformers（`MixtralForCausalLM` / `Trainer`）· tiktoken · datasets · lm-eval-harness
 
+## 结果（2026-08-21 完成）
+
+- **最终 val loss 2.834**（验收 ~4.x）、train loss 3.248，5B tokens 训练（91.9h，单卡 RTX 5090）
+- **HellaSwag acc_norm 37.0%**（随机 25%）
+- **与 GPT-2 Large 实测对比**（同一 lm_eval 环境）：HellaSwag 45.35% vs 37.0%、LAMBADA 47.66% vs 30.62%、Winogrande 55.33% vs 51.85%、PIQA 69.21% vs 66.21%——MoE（265M active）以 1/3 计算量达到 dense 774M 的 64-96% 效果
+- 详细数据与踩坑记录见 `RESULTS.md`
+
 ## 参考
 
 - [Mixtral of Experts (arXiv:2401.04088)](https://arxiv.org/abs/2401.04088)
