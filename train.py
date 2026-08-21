@@ -101,8 +101,8 @@ class MoETrainer(Trainer):
         self._last_aux = getattr(outputs, "aux_loss", None)
         return (loss, outputs) if return_outputs else loss
 
-    def log(self, logs):
-        super().log(logs)
+    def log(self, logs, start_time=0.0):
+        super().log(logs, start_time)
         if (self._last_router_logits is not None
                 and self.state.global_step % self.probe_every == 0):
             live, maxf = [], []
