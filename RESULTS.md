@@ -23,7 +23,20 @@ GPT-2 → 现代 LLaMA 式 8-Expert/top-2 MoE 预训练完整闭环，全部里�
 | 生成连贯文本 | 连贯 | 罗马帝国 prompt 生成连贯历史叙述 | ✅ |
 | HellaSwag | >25% 随机 | **acc_norm 37.0%** | ✅ |
 
-HellaSwag 对比参考：GPT-2 Large (774M dense) ≈ 39% acc_norm。本模型 265M active 达到 37%，表现优秀。
+## 与 GPT-2 Large 实测对比（同一 lm_eval 环境）
+
+下载官方 gpt2-large 权重（`openai-community/gpt2-large`），在同版本 lm_eval 下两模型各跑 4 任务：
+
+| 任务 | GPT-2 Large (774M dense) | 本 MoE (265M active) | 差距 | 达成度 |
+|---|---|---|---|---|
+| HellaSwag (acc_norm) | 45.35% | 37.00% | -8.4pp | 82% |
+| LAMBADA | 47.66% | 30.62% | -17.0pp | 64% |
+| Winogrande | 55.33% | 51.85% | -3.5pp | 94% |
+| PIQA (acc_norm) | 69.21% | 66.21% | -3.0pp | 96% |
+
+诚实结论：本模型全面落后 GPT-2 Large（3-17pp），差距合理——active 计算量仅 1/3，训练数据 5B vs ~40B。Winogrande/PIQA 达 dense 的 94%/96%，体现 MoE 稀疏化效率；LAMBADA 是明显短板（长程依赖，30.6% vs 47.7%），后续可加大训练量或增大 active 比例改进。
+
+> 注：此前引用的 GPT-2 Large HellaSwag ≈39-40% 为旧版公开值，实测同环境下为 45.35%（评测版本差异）。
 
 ## 产物
 
