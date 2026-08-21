@@ -54,6 +54,17 @@ GPT-2 → 现代 LLaMA 式 8-Expert/top-2 MoE 预训练完整闭环，全部里�
 
 **能力画像分化**：知识/事实问答类（ARC×2、SciQ、OpenBookQA）MoE 反超 dense 774M；语言建模/长程依赖类（LAMBADA 最明显）落后。可能因 FineWeb-Edu 教育数据对科学知识覆盖好、MoE 专家在知识检索上分化有效；LAMBADA 受 active 参数与数据量限制。
 
+## 专家利用率分析（事后诊断）
+
+对 checkpoint-38146 在 val.bin 上分析 top-2 路由分布（100 block / 205k tokens）：
+
+**确认专家坍缩**：每层实际仅 2-3 个专家被路由（大量 expert fraction≈0，max≈0.5 即一半路由集中到单一专家），8 个专家中大部分"死亡"。
+
+- 但模型效果仍达标（HellaSwag 37% / ARC 反超 gpt2-large）——活跃专家训练充分
+- **LAMBADA 短板很可能源于此**：有效容量被坍缩限制在 ~3/8 专家
+- 根因：aux_loss_coef=0.01 偏弱，训练早期路由坍缩后锁定（PLAN 预警的对策"必要时上调 aux loss"未及时执行）
+- **改进方向**：aux_loss 上调至 0.05-0.1，或引入更强均衡机制（z-loss 等），可释放全部 8 专家潜力
+
 ## 训练后期生成质量演进（checkpoint 对比）
 
 固定 prompt "The history of the Roman Empire"，中途 vs 最终 checkpoint：
