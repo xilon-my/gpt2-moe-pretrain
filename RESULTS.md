@@ -38,6 +38,22 @@ GPT-2 → 现代 LLaMA 式 8-Expert/top-2 MoE 预训练完整闭环，全部里�
 
 > 注：此前引用的 GPT-2 Large HellaSwag ≈39-40% 为旧版公开值，实测同环境下为 45.35%（评测版本差异）。
 
+### 扩展基准（9 任务总览）
+
+| 任务 | GPT-2 Large (774M dense) | 本 MoE (265M active) | Δ |
+|---|---|---|---|
+| HellaSwag | 45.35 | 37.00 | -8.4pp |
+| LAMBADA | 47.66 | 30.62 | -17.0pp |
+| Winogrande | 55.33 | 51.85 | -3.5pp |
+| PIQA | 69.21 | 66.21 | -3.0pp |
+| ARC-easy | 46.63 | 51.09 | **+4.5pp** |
+| ARC-challenge | 25.09 | 26.96 | **+1.9pp** |
+| BoolQ | 60.49 | 60.03 | -0.5pp |
+| SciQ | 69.30 | 69.70 | **+0.4pp** |
+| OpenBookQA | 31.20 | 31.80 | **+0.6pp** |
+
+**能力画像分化**：知识/事实问答类（ARC×2、SciQ、OpenBookQA）MoE 反超 dense 774M；语言建模/长程依赖类（LAMBADA 最明显）落后。可能因 FineWeb-Edu 教育数据对科学知识覆盖好、MoE 专家在知识检索上分化有效；LAMBADA 受 active 参数与数据量限制。
+
 ## 训练后期生成质量演进（checkpoint 对比）
 
 固定 prompt "The history of the Roman Empire"，中途 vs 最终 checkpoint：
