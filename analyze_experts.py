@@ -35,7 +35,8 @@ def main():
             ids = torch.from_numpy(arr[i:i + args.seq].astype(np.int64)).unsqueeze(0).cuda()
             out = model(ids, output_router_logits=True)
             for li, rl in enumerate(out.router_logits):
-                top2 = torch.topk(rl[0], 2).indices  # [seq, 2]
+                # rl: [num_tokens, num_experts]; 对全部 token 取 top-2（原 rl[0] 只取首 token 是 bug）
+                top2 = torch.topk(rl, 2, dim=-1).indices  # [num_tokens, 2]
                 cnt = torch.bincount(top2.flatten(), minlength=N_EXPERTS).float()
                 counts[li] = counts.get(li, torch.zeros(N_EXPERTS)) + cnt.cpu()
             total += args.seq

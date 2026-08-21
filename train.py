@@ -56,7 +56,7 @@ VOCAB = 50304
 SEQ = 2048
 
 
-def build_config() -> MixtralConfig:
+def build_config(args) -> MixtralConfig:
     return MixtralConfig(
         vocab_size=VOCAB,
         hidden_size=768,
@@ -67,7 +67,8 @@ def build_config() -> MixtralConfig:
         head_dim=64,
         num_local_experts=8,
         num_experts_per_tok=2,
-        router_aux_loss_coef=0.01,
+        router_aux_loss_coef=args.aux_coef,
+        router_jitter_noise=args.jitter,   # 0.01-0.1 可加探索打破 top-2 锁死
         output_router_logits=True,
         max_position_embeddings=2048,
         rms_norm_eps=1e-5,
@@ -76,6 +77,45 @@ def build_config() -> MixtralConfig:
         attention_dropout=0.0,
         _attn_implementation="sdpa",
     )
+
+
+class MoETrainer(Trainer):
+    """在 compute_loss 中追加 router z-loss，并在 logging 时输出每层 live 专家 probe。"""
+
+    def __init__(self, z_coef=0.0, probe_every=500, **kw):
+        super().__init__(**kw)
+        self.z_coef = z_coef
+        self.probe_every = probe_every
+        self._last_router_logits = None
+        self._last_aux = None
+
+    def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+        outputs = model(**inputs)
+        loss = outputs.loss
+        if self.z_coef > 0 and outputs.router_logits is not None:
+            # z-loss: 逐层 mean(logsumexp(logits)^2)，抑制 router logits 涨到锁死
+            z = sum(torch.logsumexp(r.float(), dim=-1).square().mean()
+                    for r in outputs.router_logits)
+            loss = loss + self.z_coef * z
+        self._last_router_logits = outputs.router_logits
+        self._last_aux = getattr(outputs, "aux_loss", None)
+        return (loss, outputs) if return_outputs else loss
+
+    def log(self, logs):
+        super().log(logs)
+        if (self._last_router_logits is not None
+                and self.state.global_step % self.probe_every == 0):
+            live, maxf = [], []
+            for rl in self._last_router_logits:
+                rl = rl.detach()
+                top2 = torch.topk(rl, 2).indices
+                cnt = torch.bincount(top2.flatten(), minlength=rl.shape[-1]).float()
+                frac = cnt / cnt.sum()
+                live.append((frac > 0.01).sum().item())
+                maxf.append(frac.max().item())
+            print(f"[probe] step {self.state.global_step}: "
+                  f"live_experts={sum(live)/len(live):.1f}/8 "
+                  f"max_fraction={sum(maxf)/len(maxf):.2f}", flush=True)
 
 
 def count_params(model) -> tuple[int, int]:
@@ -139,11 +179,22 @@ def main():
     ap.add_argument("--smoke-tokens", type=int, default=4_000_000)
     ap.add_argument("--steps", type=int, default=None, help="override max_steps")
     ap.add_argument("--bf16", action="store_true", default=True)
+    ap.add_argument("--aux-coef", type=float, default=0.01, help="router aux loss coef")
+    ap.add_argument("--z-coef", type=float, default=0.0, help="router z-loss coef (needs MoETrainer)")
+    ap.add_argument("--jitter", type=float, default=0.0, help="router jitter noise")
+    ap.add_argument("--probe-every", type=int, default=500, help="probe expert utilization every N steps")
+    ap.add_argument("--save-every", type=int, default=None, help="override save_steps (small runs)")
+    ap.add_argument("--resume-from", default=None, help="load model weights from checkpoint (fresh optimizer)")
+    ap.add_argument("--lr", type=float, default=None, help="override learning rate")
     args = ap.parse_args()
 
     torch.manual_seed(0)
-    cfg = build_config()
-    model = MixtralForCausalLM(cfg)
+    cfg = build_config(args)
+    if args.resume_from:
+        model = MixtralForCausalLM.from_pretrained(args.resume_from, config=cfg)
+        print(f"loaded weights from {args.resume_from}")
+    else:
+        model = MixtralForCausalLM(cfg)
     total, active = count_params(model)
     print(f"params: total={total/1e6:.1f}M active={active/1e6:.1f}M")
 
@@ -165,6 +216,8 @@ def main():
         lr = 3e-4
         warmup = 500
         ckpt_every = int(1_000_000_000 // seq_tokens)  # ~every 1B tokens
+    if args.lr:
+        lr = args.lr
     print(f"batch={device_batch} x grad_accum={grad_accum} x gpu={n_gpu} = {bs}, "
           f"seq_tokens/step={seq_tokens}, max_steps={max_steps}, "
           f"total_tokens={total_tokens/1e9:.2f}B, ckpt_every={ckpt_every}")
@@ -192,21 +245,23 @@ def main():
         gradient_checkpointing=True,
         logging_steps=10,
         log_level="info",
-        eval_strategy="steps",
+        eval_strategy="steps" if val_ds is not None else "no",
         eval_steps=1000,  # 每 ~0.13B tokens 评估 val loss（README 验收需要 val 曲线）
-        save_steps=ckpt_every,
-        save_total_limit=3,  # 磁盘 50G：完整 checkpoint(模型+fp32 optimizer) ~8.7G，保留 3 个
+        save_steps=args.save_every or ckpt_every,
+        save_total_limit=1 if args.save_every else 3,  # 小 run 只留最终 ckpt
         seed=0,
         dataloader_num_workers=4,
         optim="adamw_torch",
         report_to=[],
     )
-    trainer = Trainer(
+    trainer = MoETrainer(
         model=model,
         args=targs,
         train_dataset=train_ds,
         eval_dataset=val_ds,
         data_collator=collator,
+        z_coef=args.z_coef,
+        probe_every=args.probe_every,
     )
     # report real tokens/s at start
     def log_step(logs):

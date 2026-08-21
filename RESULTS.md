@@ -58,12 +58,11 @@ GPT-2 → 现代 LLaMA 式 8-Expert/top-2 MoE 预训练完整闭环，全部里�
 
 对 checkpoint-38146 在 val.bin 上分析 top-2 路由分布（100 block / 205k tokens）：
 
-**确认专家坍缩**：每层实际仅 2-3 个专家被路由（大量 expert fraction≈0，max≈0.5 即一半路由集中到单一专家），8 个专家中大部分"死亡"。
+**8 个专家全部活跃，但路由高度不均衡**：每层所有专家都有非零使用率，但少数专家过热（如 layer 35 的 expert 2/7 各占 ~47%，其余 6 个各 ~1%），max/min fraction 可达 ~90x。
 
-- 但模型效果仍达标（HellaSwag 37% / ARC 反超 gpt2-large）——活跃专家训练充分
-- **LAMBADA 短板很可能源于此**：有效容量被坍缩限制在 ~3/8 专家
-- 根因：aux_loss_coef=0.01 偏弱，训练早期路由坍缩后锁定（PLAN 预警的对策"必要时上调 aux loss"未及时执行）
-- **改进方向**：aux_loss 上调至 0.05-0.1，或引入更强均衡机制（z-loss 等），可释放全部 8 专家潜力
+- **无完全坍缩**：早期"2-3 专家坍缩"结论源于 analyze_experts.py 的 `rl[0]` bug（只统计首 token 路由），已修正（改用全量 token top-2）
+- 不均衡使有效容量集中在少数专家，LAMBADA 短板或与此相关
+- **改进方向**：aux_loss 上调至 0.05-0.1 或加 z-loss 促均衡，可释放低利用率专家的潜力
 
 ## 训练后期生成质量演进（checkpoint 对比）
 
