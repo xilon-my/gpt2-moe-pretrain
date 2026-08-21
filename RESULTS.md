@@ -38,6 +38,17 @@ GPT-2 → 现代 LLaMA 式 8-Expert/top-2 MoE 预训练完整闭环，全部里�
 
 > 注：此前引用的 GPT-2 Large HellaSwag ≈39-40% 为旧版公开值，实测同环境下为 45.35%（评测版本差异）。
 
+## 训练后期生成质量演进（checkpoint 对比）
+
+固定 prompt "The history of the Roman Empire"，中途 vs 最终 checkpoint：
+
+| checkpoint | 训练进度 | 生成质量 |
+|---|---|---|
+| checkpoint-30516 | 4B tokens (80%) | 结构清晰但用词重复（"Roman Empire" 多次复述） |
+| checkpoint-38146 | 5B tokens (100%) | 更流畅、信息更丰富（含 Palatium 词源解释）、叙述自然 |
+
+结论：4B→5B 最后一阶段训练仍显著提升生成流畅度与细节，验证训练后期价值。
+
 ## 产物
 
 - checkpoint：`/root/shared-nvme/gpt2-moe/runs/main/checkpoint-38146`（服务器）
